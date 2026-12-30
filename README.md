@@ -106,6 +106,10 @@ println(Password("hunter2"))
 // Output: Password(value=■■■)
 ```
 
+### Regular classes
+
+Other classes have no generated `toString()` to rewrite, so the annotation has no effect there. The compiler reports a warning when it finds one on a regular class or its property.
+
 ### Partial masking with regex
 
 For cases where a partial value must be visible (e.g., last four digits of a card number, masked phone number), use a custom annotation with `search` and `replacement` fields:

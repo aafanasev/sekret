@@ -351,4 +351,51 @@ class SekretPluginTest {
         assertEquals("Credentials(login=admin, password=■■■)", result.render("property"))
         assertEquals("Token(■■■)", result.render("wholeClass"))
     }
+
+    @Test
+    fun `annotation on a regular class or its property is reported`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            @Secret class Token(val value: String)
+            class Account(
+                val login: String,
+                @Secret val password: String,
+                @test.MyAnnotation("a", "b") val pin: String,
+            )
+            interface Named { @Secret val name: String }
+            class Outer { class Inner(@field:Secret val key: String) }
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals(
+            listOf(
+                "main.kt:2 net.afanasev.sekret.Secret Token",
+                "main.kt:5 net.afanasev.sekret.Secret Account.password",
+                "main.kt:6 test.MyAnnotation Account.pin",
+                "main.kt:8 net.afanasev.sekret.Secret Named.name",
+                "main.kt:9 net.afanasev.sekret.Secret Inner.key",
+            ),
+            result.ignoredAnnotations()
+        )
+    }
+
+    @Test
+    fun `annotation that takes effect is not reported`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            data class Login(val name: String, @Secret val password: String)
+            @Secret data class Session(val id: String)
+            @JvmInline value class Password(@Secret val value: String)
+            class Regular(val login: String)
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals(emptyList<String>(), result.ignoredAnnotations())
+    }
+
+    /** Every "has no effect" warning as "file:line annotation target". */
+    private fun JvmCompilationResult.ignoredAnnotations(): List<String> {
+        return """(main\.kt:\d+):\d+:? (\S+) has no effect on (\S+)\. """.toRegex()
+            .findAll(messages)
+            .map { it.groupValues.drop(1).joinToString(" ") }
+            .toList()
+    }
 }

@@ -5,6 +5,7 @@ package net.afanasev.sekret.kotlin
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.ir.IrStatement
@@ -97,9 +98,38 @@ class SekretGenerationExtension(
                         maskPropertiesInToStringFunction(it, declaration)
                     }
                 }
+            } else {
+                warnAboutIgnoredAnnotations(declaration)
             }
 
             return super.visitClass(declaration)
+        }
+
+        /** The annotation has no effect in other classes, as they have no generated `toString()` to rewrite. */
+        private fun warnAboutIgnoredAnnotations(kclass: IrClass) {
+            annotations.firstOrNull { kclass.hasAnnotation(it) }?.let {
+                reportIgnoredAnnotation(it, kclass.name.asString(), kclass)
+            }
+            kclass.properties.forEach { property ->
+                getSecretAnnotation(property)?.let {
+                    reportIgnoredAnnotation(it.type.classFqName, "${kclass.name}.${property.name}", property)
+                }
+            }
+        }
+
+        private fun reportIgnoredAnnotation(annotation: FqName?, target: String, declaration: IrDeclaration) {
+            val entry = declaration.file.fileEntry
+            messageCollector.report(
+                CompilerMessageSeverity.WARNING,
+                "$annotation has no effect on $target. " +
+                    "Only the generated toString() of data classes and value classes is masked.",
+                CompilerMessageLocation.create(
+                    entry.name,
+                    entry.getLineNumber(declaration.startOffset) + 1,
+                    entry.getColumnNumber(declaration.startOffset) + 1,
+                    null,
+                )
+            )
         }
 
         private fun isClassMarkedAsSecret(kclass: IrClass): Boolean {

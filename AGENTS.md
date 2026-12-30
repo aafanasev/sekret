@@ -51,6 +51,7 @@ Both samples load the compiler plugin's jar directly. They do not exercise the G
    - Annotated class: the body becomes `"ClassName(■■■)"`.
    - Annotated property: the body is rebuilt with that value masked.
    - Annotation with `search` and `replacement`: a value matching the whole pattern is rewritten, and any other value gets the mask.
+   - Annotation on any other class, or its property: nothing is rewritten, and a compiler warning is reported.
 
 ## Rules to keep
 
