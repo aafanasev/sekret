@@ -3,7 +3,7 @@
 [![Maven Central](https://img.shields.io/maven-central/v/net.afanasev/sekret-annotation?label=Maven%20Central)](https://central.sonatype.com/artifact/net.afanasev/sekret-annotation)
 [![Gradle Plugin Portal](https://img.shields.io/gradle-plugin-portal/v/net.afanasev.sekret?label=Gradle%20Plugin%20Portal)](https://plugins.gradle.org/plugin/net.afanasev.sekret)
 
-A Kotlin compiler plugin that prevents sensitive data class properties from appearing in generated `toString()` output — enforced at compile time, with zero runtime cost.
+A Kotlin compiler plugin that prevents sensitive data class and value class properties from appearing in generated `toString()` output — enforced at compile time, with zero runtime cost.
 
 ## Poll
 
@@ -54,7 +54,7 @@ The cost of a logging-related breach is not limited to fines. It includes breach
 
 ## The Solution
 
-Sekret is a Kotlin compiler plugin. It operates at the IR (Intermediate Representation) level during compilation — before bytecode is generated — and rewrites the `toString()` method of annotated data classes to replace sensitive field values with a mask string.
+Sekret is a Kotlin compiler plugin. It operates at the IR (Intermediate Representation) level during compilation — before bytecode is generated — and rewrites the generated `toString()` method of annotated data classes and value classes to replace sensitive field values with a mask string.
 
 **What this means in practice:**
 
@@ -92,6 +92,18 @@ data class AuthToken(
 
 println(AuthToken("eyJhbGci...", 1700000000))
 // Output: AuthToken(■■■)
+```
+
+### Value classes
+
+Value classes work the same way. The value stays masked wherever the value class is printed, including inside other classes and collections:
+
+```kotlin
+@JvmInline
+value class Password(@Secret val value: String)
+
+println(Password("hunter2"))
+// Output: Password(value=■■■)
 ```
 
 ### Partial masking with regex
@@ -201,7 +213,7 @@ sekret {
 }
 ```
 
-Data classes in `commonMain` are masked on every platform, because each platform compilation
+Data classes and value classes in `commonMain` are masked on every platform, because each platform compilation
 compiles those sources. See [`sample-kmp`](sample-kmp) for a working setup.
 
 > **Upgrading from 2.4.x or earlier:** the plugin was previously applied only to JVM and Android

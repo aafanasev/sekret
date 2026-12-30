@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository.
 
 ## What this project is
 
-Sekret is a Kotlin compiler plugin that hides data class properties in the generated `toString()`. Properties annotated with `@Secret` (or a configured custom annotation) are replaced with a mask, `■■■` by default.
+Sekret is a Kotlin compiler plugin that hides data class and value class properties in the generated `toString()`. Properties annotated with `@Secret` (or a configured custom annotation) are replaced with a mask, `■■■` by default.
 
 A masking failure prints a secret in plaintext, usually without any warning. When behaviour is uncertain, prefer the mask over the value.
 
@@ -47,7 +47,7 @@ Both samples load the compiler plugin's jar directly. They do not exercise the G
 1. `SekretGradlePlugin` registers the `sekret` extension and passes `mask`, `enabled` and `annotations` to the compiler as `SubpluginOption`s.
 2. `SekretCommandLineProcessor` stores those options in the `CompilerConfiguration` under the `SekretOptions` keys.
 3. `SekretCompilerPluginRegistrar` registers `SekretGenerationExtension`, an `IrGenerationExtension`, unless the plugin is disabled.
-4. `SekretGenerationExtension` rewrites `toString()` in data classes:
+4. `SekretGenerationExtension` rewrites `toString()` in data classes and value classes:
    - Annotated class: the body becomes `"ClassName(■■■)"`.
    - Annotated property: the body is rebuilt with that value masked.
    - Annotation with `search` and `replacement`: a value matching the whole pattern is rewritten, and any other value gets the mask.

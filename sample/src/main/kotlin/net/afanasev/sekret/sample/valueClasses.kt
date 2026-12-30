@@ -17,6 +17,14 @@ value class NestedName(val name: Name)
 @JvmInline
 value class Description(val value: String)
 
+// Sekret should censor the value wherever the value class is printed
+@JvmInline
+value class Password(@Secret val value: String)
+
+@Secret
+@JvmInline
+value class ApiKey(val value: String)
+
 // regular data class - expect Secket has no effect
 data class MyModel(
     val id: ModelId,
@@ -68,6 +76,8 @@ object VC {
         println(modelId)
         println(name)
         println(description)
+        println(Password("hunter2"))
+        println(ApiKey("key"))
 
         println(MyModel(modelId, name, nestedName, description))
 

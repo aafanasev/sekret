@@ -67,4 +67,21 @@ class SekretKmpTest {
     fun `secret never appears anywhere in the output`() {
         assertTrue("hunter2" !in Credentials("bob@example.com", "hunter2").toString())
     }
+
+    @Test
+    fun `annotated value class property is masked`() {
+        assertEquals("Password(value=■■■)", Password("hunter2").toString())
+        assertEquals("[Password(value=■■■)]", listOf(Password("hunter2")).toString())
+    }
+
+    @Test
+    fun `annotated value class is masked`() {
+        assertEquals("ApiKey(■■■)", ApiKey("key").toString())
+    }
+
+    @Test
+    fun `value class property is partially revealed by the replacement pattern`() {
+        assertEquals("CardNumber(value=****-3456)", CardNumber("1234567890123456").toString())
+        assertEquals("CardNumber(value=■■■)", CardNumber("not-a-card").toString())
+    }
 }

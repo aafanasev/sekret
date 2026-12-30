@@ -87,7 +87,7 @@ class SekretGenerationExtension(
         }
 
         override fun visitClass(declaration: IrClass): IrStatement {
-            if (declaration.isData) {
+            if (declaration.isData || declaration.isValue) {
                 if (isClassMarkedAsSecret(declaration)) {
                     findToStringFunction(declaration)?.let {
                         maskToStringFunction(it, declaration)
@@ -121,7 +121,7 @@ class SekretGenerationExtension(
             // overload such as `toString(x: Int)` (#96) must not be picked up.
             return kclass.functions.find {
                 it.name == OperatorNameConventions.TO_STRING
-                    && it.origin == IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER
+                    && it.origin.name in GENERATED_MEMBER_ORIGINS
                     && it.nonDispatchParameters.isEmpty()
             }
         }
@@ -343,6 +343,21 @@ class SekretGenerationExtension(
         }
     }
 }
+
+/**
+ * Origins of the members that the compiler generates for data and value classes. They are compared
+ * by name because the constants for value classes were renamed in Kotlin 2.4.20, and referring to
+ * one that is missing would crash the compiler for users of another 2.4 release.
+ */
+private val GENERATED_MEMBER_ORIGINS = setOf(
+    "GENERATED_DATA_CLASS_MEMBER",
+    // Kotlin 2.4.20
+    "GENERATED_INLINE_CLASS_MEMBER",
+    "GENERATED_FULL_VALUE_CLASS_MEMBER",
+    // Kotlin 2.4.0 and 2.4.10
+    "GENERATED_SINGLE_FIELD_VALUE_CLASS_MEMBER",
+    "GENERATED_MULTI_FIELD_VALUE_CLASS_MEMBER",
+)
 
 internal data class Replacement(
     val searchRegexp: String,
