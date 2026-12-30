@@ -1,5 +1,7 @@
 package net.afanasev.sekret.sample.kmp
 
+import kotlin.jvm.JvmInline
+
 data class Credentials(
     val login: String,
     @Secret val password: String,
@@ -26,4 +28,17 @@ data class PaymentCard(
 data class Contact(
     @Masked("([0-9]{3})([0-9]{4})", "***-\$2")
     val phone: String?,
+)
+
+@JvmInline
+value class Password(@Secret val value: String)
+
+@Secret
+@JvmInline
+value class ApiKey(val value: String)
+
+@JvmInline
+value class CardNumber(
+    @Masked("([0-9]{12})([0-9]{4})", "****-\$2")
+    val value: String,
 )

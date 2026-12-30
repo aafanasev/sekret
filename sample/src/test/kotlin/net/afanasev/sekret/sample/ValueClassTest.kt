@@ -12,6 +12,17 @@ class ValueClassSpec {
     private val description = Description("description")
 
     @Test
+    fun `should hide annotated property of a value class`() {
+        assertEquals("Password(value=$mask)", Password("hunter2").toString())
+        assertEquals("[Password(value=$mask)]", listOf(Password("hunter2")).toString())
+    }
+
+    @Test
+    fun `should hide annotated value class`() {
+        assertEquals("ApiKey($mask)", ApiKey("key").toString())
+    }
+
+    @Test
     fun `should print non-annotated value class properties`() {
         assertEquals(
             "MyModel(" +

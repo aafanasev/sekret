@@ -15,8 +15,13 @@ import test.MyAnnotation
 @OptIn(ExperimentalCompilerApi::class)
 class SekretPluginTest {
 
-    private fun compile(source: String, vararg extraAnnotations: String): JvmCompilationResult {
+    private fun compile(
+        source: String,
+        vararg extraAnnotations: String,
+        compilerArguments: List<String> = emptyList(),
+    ): JvmCompilationResult {
         return KotlinCompilation().apply {
+            kotlincArguments = compilerArguments
             sources = listOf(SourceFile.kotlin("main.kt", source.trimIndent()))
             commandLineProcessors = listOf(SekretCommandLineProcessor())
             compilerPluginRegistrars = listOf(SekretCompilerPluginRegistrar())
@@ -254,5 +259,143 @@ class SekretPluginTest {
         """)
         assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
         assertEquals("custom", result.invokeToString("D", "u", "pw"))
+    }
+
+    private fun JvmCompilationResult.render(function: String): Any? {
+        return classLoader.loadClass("MainKt").getMethod(function).invoke(null)
+    }
+
+    @Test
+    fun `annotated value class property is masked`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            @JvmInline value class Password(@Secret val value: String)
+            @JvmInline value class Pin(@Secret private val value: Int)
+            @JvmInline value class Token(@field:Secret val value: String?)
+            data class Login(val name: String, val password: Password, val token: Token?)
+            fun direct(): String = Password("hunter2").toString()
+            fun template(): String = "${'$'}{Password("hunter2")}"
+            fun boxed(): String = listOf<Any>(Password("hunter2"), Pin(1234), Token(null)).toString()
+            fun nested(): String = Login("admin", Password("hunter2"), Token("abc")).toString()
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals("Password(value=■■■)", result.render("direct"))
+        assertEquals("Password(value=■■■)", result.render("template"))
+        assertEquals("[Password(value=■■■), Pin(value=■■■), Token(value=■■■)]", result.render("boxed"))
+        assertEquals("Login(name=admin, password=Password(value=■■■), token=Token(value=■■■))", result.render("nested"))
+    }
+
+    @Test
+    fun `class-level annotation masks value class`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            @Secret @JvmInline value class Password(val value: String)
+            fun direct(): String = Password("hunter2").toString()
+            fun boxed(): String = (Password("hunter2") as Any).toString()
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals("Password(■■■)", result.render("direct"))
+        assertEquals("Password(■■■)", result.render("boxed"))
+    }
+
+    @Test
+    fun `regex replacement is applied to value class property`() {
+        val result = compile("""
+            @JvmInline value class Phone(
+                @test.MyAnnotation("(\\d{3})\\d+(\\d{2})", "${'$'}1****${'$'}2") private val value: String
+            )
+            @JvmInline value class Id(@test.MyAnnotation("(\\d)\\d*", "${'$'}1**") val value: Long?)
+            fun matching(): String = Phone("12300000045").toString()
+            fun nonMatching(): String = Phone("root").toString()
+            fun number(): String = listOf<Any>(Id(987), Id(-5), Id(null)).toString()
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals("Phone(value=123****45)", result.render("matching"))
+        assertEquals("Phone(value=■■■)", result.render("nonMatching"))
+        assertEquals("[Id(value=9**), Id(value=■■■), Id(value=null)]", result.render("number"))
+    }
+
+    @Test
+    fun `value class toString is preserved when user-defined or not annotated`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            @JvmInline value class Custom(@Secret val value: String) {
+                override fun toString() = "custom"
+            }
+            @Secret @JvmInline value class CustomClass(val value: String) {
+                override fun toString() = "custom"
+            }
+            @JvmInline value class Plain(val value: String)
+            @JvmInline value class Overload(@Secret val value: String) {
+                fun toString(x: Int) = "x"
+            }
+            fun render(): String = listOf<Any>(Custom("a"), CustomClass("b"), Plain("c"), Overload("d")).toString()
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals("[custom, custom, Plain(value=c), Overload(value=■■■)]", result.render("render"))
+    }
+
+    @Test
+    fun `annotated property of an experimental full value class is masked`() {
+        val result = compile(
+            """
+            import net.afanasev.sekret.Secret
+            value class Credentials(val login: String, @Secret val password: String)
+            @Secret value class Token(val value: String, val expiresAt: Long)
+            fun property(): String = Credentials("admin", "hunter2").toString()
+            fun wholeClass(): String = Token("abc", 1).toString()
+            """,
+            compilerArguments = listOf("-XXLanguage:+FullValueClasses"),
+        )
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals("Credentials(login=admin, password=■■■)", result.render("property"))
+        assertEquals("Token(■■■)", result.render("wholeClass"))
+    }
+
+    @Test
+    fun `annotation on a regular class or its property is reported`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            @Secret class Token(val value: String)
+            class Account(
+                val login: String,
+                @Secret val password: String,
+                @test.MyAnnotation("a", "b") val pin: String,
+            )
+            interface Named { @Secret val name: String }
+            class Outer { class Inner(@field:Secret val key: String) }
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals(
+            listOf(
+                "main.kt:2 net.afanasev.sekret.Secret Token",
+                "main.kt:5 net.afanasev.sekret.Secret Account.password",
+                "main.kt:6 test.MyAnnotation Account.pin",
+                "main.kt:8 net.afanasev.sekret.Secret Named.name",
+                "main.kt:9 net.afanasev.sekret.Secret Inner.key",
+            ),
+            result.ignoredAnnotations()
+        )
+    }
+
+    @Test
+    fun `annotation that takes effect is not reported`() {
+        val result = compile("""
+            import net.afanasev.sekret.Secret
+            data class Login(val name: String, @Secret val password: String)
+            @Secret data class Session(val id: String)
+            @JvmInline value class Password(@Secret val value: String)
+            class Regular(val login: String)
+        """)
+        assertEquals(KotlinCompilation.ExitCode.OK, result.exitCode)
+        assertEquals(emptyList<String>(), result.ignoredAnnotations())
+    }
+
+    /** Every "has no effect" warning as "file:line annotation target". */
+    private fun JvmCompilationResult.ignoredAnnotations(): List<String> {
+        return """(main\.kt:\d+):\d+:? (\S+) has no effect on (\S+)\. """.toRegex()
+            .findAll(messages)
+            .map { it.groupValues.drop(1).joinToString(" ") }
+            .toList()
     }
 }

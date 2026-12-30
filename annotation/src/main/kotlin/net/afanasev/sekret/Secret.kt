@@ -1,7 +1,8 @@
 package net.afanasev.sekret
 
 /**
- * Marks `data class` properties as non-printable in `toString()`
+ * Marks `data class` and `value class` properties, or the whole class, as non-printable in the
+ * generated `toString()`
  */
 @Target(
     AnnotationTarget.CLASS,

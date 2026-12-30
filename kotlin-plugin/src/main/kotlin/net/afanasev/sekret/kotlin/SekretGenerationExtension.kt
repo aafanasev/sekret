@@ -5,6 +5,7 @@ package net.afanasev.sekret.kotlin
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.ir.IrStatement
@@ -87,7 +88,7 @@ class SekretGenerationExtension(
         }
 
         override fun visitClass(declaration: IrClass): IrStatement {
-            if (declaration.isData) {
+            if (declaration.isData || declaration.isValue) {
                 if (isClassMarkedAsSecret(declaration)) {
                     findToStringFunction(declaration)?.let {
                         maskToStringFunction(it, declaration)
@@ -97,9 +98,38 @@ class SekretGenerationExtension(
                         maskPropertiesInToStringFunction(it, declaration)
                     }
                 }
+            } else {
+                warnAboutIgnoredAnnotations(declaration)
             }
 
             return super.visitClass(declaration)
+        }
+
+        /** The annotation has no effect in other classes, as they have no generated `toString()` to rewrite. */
+        private fun warnAboutIgnoredAnnotations(kclass: IrClass) {
+            annotations.firstOrNull { kclass.hasAnnotation(it) }?.let {
+                reportIgnoredAnnotation(it, kclass.name.asString(), kclass)
+            }
+            kclass.properties.forEach { property ->
+                getSecretAnnotation(property)?.let {
+                    reportIgnoredAnnotation(it.type.classFqName, "${kclass.name}.${property.name}", property)
+                }
+            }
+        }
+
+        private fun reportIgnoredAnnotation(annotation: FqName?, target: String, declaration: IrDeclaration) {
+            val entry = declaration.file.fileEntry
+            messageCollector.report(
+                CompilerMessageSeverity.WARNING,
+                "$annotation has no effect on $target. " +
+                    "Only the generated toString() of data classes and value classes is masked.",
+                CompilerMessageLocation.create(
+                    entry.name,
+                    entry.getLineNumber(declaration.startOffset) + 1,
+                    entry.getColumnNumber(declaration.startOffset) + 1,
+                    null,
+                )
+            )
         }
 
         private fun isClassMarkedAsSecret(kclass: IrClass): Boolean {
@@ -121,7 +151,7 @@ class SekretGenerationExtension(
             // overload such as `toString(x: Int)` (#96) must not be picked up.
             return kclass.functions.find {
                 it.name == OperatorNameConventions.TO_STRING
-                    && it.origin == IrDeclarationOrigin.GENERATED_DATA_CLASS_MEMBER
+                    && it.origin.name in GENERATED_MEMBER_ORIGINS
                     && it.nonDispatchParameters.isEmpty()
             }
         }
@@ -343,6 +373,21 @@ class SekretGenerationExtension(
         }
     }
 }
+
+/**
+ * Origins of the members that the compiler generates for data and value classes. They are compared
+ * by name because the constants for value classes were renamed in Kotlin 2.4.20, and referring to
+ * one that is missing would crash the compiler for users of another 2.4 release.
+ */
+private val GENERATED_MEMBER_ORIGINS = setOf(
+    "GENERATED_DATA_CLASS_MEMBER",
+    // Kotlin 2.4.20
+    "GENERATED_INLINE_CLASS_MEMBER",
+    "GENERATED_FULL_VALUE_CLASS_MEMBER",
+    // Kotlin 2.4.0 and 2.4.10
+    "GENERATED_SINGLE_FIELD_VALUE_CLASS_MEMBER",
+    "GENERATED_MULTI_FIELD_VALUE_CLASS_MEMBER",
+)
 
 internal data class Replacement(
     val searchRegexp: String,
